@@ -350,13 +350,21 @@ const OrderTimer = React.memo(({
   createdAt, 
   scheduledTime, 
   targetPrepMinutes = 15,
-  timerMode = 'countdown'
+  timerMode = 'countdown',
+  segment = false
 }: { 
   createdAt: string; 
   scheduledTime?: string; 
   targetPrepMinutes?: number;
   timerMode?: 'countdown' | 'elapsed';
+  /** true : remplit toute sa case dans l'en-tête de la carte (bord à bord, plus gros) */
+  segment?: boolean;
 }) => {
+  const base = segment
+    ? 'h-full w-full flex items-center justify-center gap-[0.4vw] font-black text-[clamp(15px,2.3vh,32px)] leading-none tracking-wide tabular-nums transition-colors'
+    : 'flex items-center gap-1 px-[0.6vw] py-[0.3vh] rounded-none border font-black text-[clamp(11px,1.3vh,18px)] tracking-wider transition-all';
+  const neutral = segment ? 'bg-zinc-900 text-white' : 'bg-black/20 text-white border-transparent';
+  const iconCls = segment ? 'w-[2vh] h-[2vh] min-w-[14px] min-h-[14px]' : 'w-[1.5vh] h-[1.5vh]';
   const now = new Date(useNowMs());
   const created = new Date(createdAt).getTime();
   const schedTime = scheduledTime ? new Date(scheduledTime).getTime() : null;
@@ -371,10 +379,10 @@ const OrderTimer = React.memo(({
     const text = `${isLate ? 'RETARD ' : 'DANS '}${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 
     return (
-      <div className={`flex items-center gap-1 px-[0.6vw] py-[0.3vh] rounded-none border font-black text-[clamp(11px,1.3vh,18px)] tracking-wider transition-all ${
+      <div className={`${base} ${
         isLate ? 'bg-red-600 text-white animate-pulse border-red-400' : 'bg-purple-600 text-white border-transparent'
       }`}>
-        <CalendarClock className="w-[1.5vh] h-[1.5vh]" /> {text}
+        <CalendarClock className={iconCls} /> {text}
       </div>
     );
   }
@@ -391,7 +399,7 @@ const OrderTimer = React.memo(({
     const isOvertime = elapsedSeconds >= targetSeconds;
     const isWarning = !isOvertime && elapsedSeconds >= Math.max(targetSeconds - 3 * 60, targetSeconds * 0.75);
 
-    let timeColorClass = 'bg-black/20 text-white border-transparent';
+    let timeColorClass = neutral;
     if (isOvertime) {
       timeColorClass = 'bg-red-600 text-white animate-pulse border-red-400';
     } else if (isWarning) {
@@ -399,8 +407,8 @@ const OrderTimer = React.memo(({
     }
 
     return (
-      <div className={`flex items-center gap-1 px-[0.6vw] py-[0.3vh] rounded-none border font-black text-[clamp(11px,1.3vh,18px)] tracking-wider transition-all ${timeColorClass}`}>
-        <Timer className="w-[1.5vh] h-[1.5vh]" /> {text}
+      <div className={`${base} ${timeColorClass}`}>
+        <Timer className={iconCls} /> {text}
       </div>
     );
   }
@@ -415,11 +423,11 @@ const OrderTimer = React.memo(({
     const isWarning = remainingSeconds <= 3 * 60;
     const timeColorClass = isWarning 
       ? 'bg-orange-500 text-white border-transparent' 
-      : 'bg-black/20 text-white border-transparent';
+      : neutral;
 
     return (
-      <div className={`flex items-center gap-1 px-[0.6vw] py-[0.3vh] rounded-none border font-black text-[clamp(11px,1.3vh,18px)] tracking-wider transition-all ${timeColorClass}`}>
-        <Timer className="w-[1.5vh] h-[1.5vh]" /> {text}
+      <div className={`${base} ${timeColorClass}`}>
+        <Timer className={iconCls} /> {text}
       </div>
     );
   } else {
@@ -429,12 +437,19 @@ const OrderTimer = React.memo(({
     const text = `+${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 
     return (
-      <div className="flex items-center gap-1 px-[0.6vw] py-[0.3vh] rounded-none border font-black text-[clamp(11px,1.3vh,18px)] tracking-wider transition-all bg-red-600 text-white animate-pulse border-red-400">
-        <Timer className="w-[1.5vh] h-[1.5vh]" /> {text}
+      <div className={`${base} bg-red-600 text-white animate-pulse border-red-400`}>
+        <Timer className={iconCls} /> {text}
       </div>
     );
   }
 });
+
+// Type de commande affiché dans l'en-tête des cartes
+const ORDER_TYPE_SHORT: Record<string, string> = {
+  [ORDER_TYPE_IDS.SUR_PLACE]: 'SP',
+  [ORDER_TYPE_IDS.EMPORTER]: 'EMP',
+  [ORDER_TYPE_IDS.LIVRAISON]: 'LIV',
+};
 
 // PLACEMENTS DES CARTES
 const paginate5x1 = (orders: any[]) => {
@@ -2179,28 +2194,35 @@ const KDS = () => {
                       <span className="text-[2.4vh] font-black">{order.order_number || `#${String(order.id).slice(-3)}`}</span>
                     </button>
                   )}
-                  <div className={`${headerBgClass} px-[0.8vw] py-[0.8vh] flex justify-between items-center border-b border-black/30 flex-shrink-0 z-10`}>
-                    <div className="flex items-center gap-[0.5vw]">
-                      {isNewOrder && <BellRing className="w-[1.8vh] h-[1.8vh] text-white animate-bounce" />}
+                  {/* En-tête bord à bord : type | numéro (le plus large) | temps */}
+                  <div className="grid grid-cols-[26%_1fr_30%] h-[5.4vh] min-h-[46px] flex-shrink-0 z-10 border-b border-black/40">
+                    <div className={`relative ${headerBgClass} flex items-center justify-center gap-[0.3vw] text-white font-black text-[clamp(14px,2.2vh,30px)] leading-none tracking-wide`}>
                       {order.payment_status && String(order.payment_status).trim().toLowerCase() !== 'paid' ? (
-                        // Non payée : « NP » et le type de commande s'affichent à tour de rôle au même endroit
-                        <span className="inline-grid place-items-center" title="Non payée">
-                          <span className="kds-swap-a [grid-area:1/1]">{getOrderTypeBadge(order.order_type_id)}</span>
-                          <span className="kds-swap-b [grid-area:1/1] text-[clamp(10px,1.15vh,15px)] font-black text-white bg-red-600 px-[0.6vw] py-[0.2vh] uppercase tracking-widest rounded-none shadow-sm">NP</span>
-                        </span>
+                        // Non payée : « NP » (fond rouge) et le type s'affichent à tour de rôle dans la case
+                        <>
+                          <span className={`kds-swap-a absolute inset-0 flex items-center justify-center gap-[0.3vw] ${headerBgClass}`}>
+                            {isNewOrder && <BellRing className="w-[2vh] h-[2vh] animate-bounce" />}
+                            {ORDER_TYPE_SHORT[order.order_type_id] || '?'}
+                          </span>
+                          <span className="kds-swap-b absolute inset-0 flex items-center justify-center bg-red-600" title="Non payée">NP</span>
+                        </>
                       ) : (
-                        getOrderTypeBadge(order.order_type_id)
+                        <>
+                          {isNewOrder && <BellRing className="w-[2vh] h-[2vh] animate-bounce" />}
+                          {ORDER_TYPE_SHORT[order.order_type_id] || '?'}
+                        </>
                       )}
                     </div>
-                    <OrderTimer 
-                      createdAt={order.created_at} 
-                      scheduledTime={order.scheduled_time} 
+                    <div className="bg-white text-zinc-950 flex items-center justify-center font-black text-[clamp(22px,3.6vh,52px)] leading-none tracking-tight tabular-nums min-w-0 overflow-hidden">
+                      <span className="truncate px-[0.4vw]">{order.order_number || `#${order.id.toString().slice(-3)}`}</span>
+                    </div>
+                    <OrderTimer
+                      createdAt={order.created_at}
+                      scheduledTime={order.scheduled_time}
                       targetPrepMinutes={targetPrepMinutes}
                       timerMode={timerMode}
+                      segment
                     />
-                    <div className="text-[clamp(13px,1.8vh,24px)] font-black text-slate-900 bg-white px-[0.8vw] py-[0.2vh] rounded-none shadow-sm">
-                      {order.order_number || `#${order.id.toString().slice(-3)}`}
-                    </div>
                   </div>
 
                   <div className="flex-1 overflow-hidden bg-slate-50 p-0.5">
