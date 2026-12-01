@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { getFormattedOrderOptions, fetchOptionGroupMapping } from '@/lib/orderFormatter';
 import { ScheduledOrdersModal } from '@/components/ScheduledOrdersModal';
-import { StudioSheet, StudioCard, StudioRow, StudioButton, StudioInput, StudioNote, StudioSectionTitle, StudioSegmented, StudioChip } from '@/ui/studio';
+import { StudioSheet, StudioCard, StudioRow, StudioButton, StudioInput, StudioNote, StudioSectionTitle, StudioSegmented, StudioStatus, StudioToggle } from '@/ui/studio';
 
 const ORDER_TYPE_IDS = {
   SUR_PLACE: '633425b1-f86c-4c17-8cba-b258906ad317',
@@ -1526,6 +1526,32 @@ const KDS = () => {
     });
   };
 
+  // ── Catégories affichées sur cet écran (réglages) ──
+  // Stockage inchangé : liste vide = toutes affichées ; sinon = seulement celles de la liste.
+  // Côté écran on raisonne en « affichée / cachée » par catégorie, c'est plus clair.
+  const catKey = (c: string) => c.toLowerCase().trim();
+  const isAdminHiddenCategory = (cat: string) => dbHiddenCategories.map(catKey).includes(catKey(cat));
+  const isCategoryShown = (cat: string) =>
+    !isAdminHiddenCategory(cat) &&
+    (selectedCategories.length === 0 || selectedCategories.map(catKey).includes(catKey(cat)));
+  const setShownCategory = (cat: string, show: boolean) => {
+    const togglable = availableCategories.filter((c) => !isAdminHiddenCategory(c));
+    const current = togglable.filter((c) => isCategoryShown(c));
+    const next = show
+      ? Array.from(new Set([...current, cat]))
+      : current.filter((c) => catKey(c) !== catKey(cat));
+    if (next.length === 0) {
+      toast.error('Au moins une catégorie doit rester affichée');
+      return;
+    }
+    // Toutes affichées : on revient à « aucun filtre »
+    const all = next.length >= togglable.length;
+    const stored = all ? [] : next;
+    setSelectedCategories(stored);
+    if (all) localStorage.removeItem('kds_selected_categories');
+    else localStorage.setItem('kds_selected_categories', JSON.stringify(stored));
+  };
+
   const getOrderTypeBadge = (typeId: string) => {
     switch(typeId) {
       case ORDER_TYPE_IDS.SUR_PLACE: return <span className="text-[clamp(10px,1.15vh,15px)] font-black text-blue-600 bg-white px-[0.6vw] py-[0.2vh] uppercase tracking-widest rounded-none shadow-sm">SP</span>;
@@ -2713,29 +2739,50 @@ const KDS = () => {
           <StudioRow label="Grouper les options" toggle={{ checked: groupOptionsInline, onChange: toggleGroupOptionsInline }} />
         </StudioCard>
 
-        {availableCategories.length > 0 && (
-          <div className="flex flex-col gap-3">
-            <StudioSectionTitle
-              aside={selectedCategories.length > 0 ? (
-                <button type="button" onClick={() => { setSelectedCategories([]); localStorage.removeItem('kds_selected_categories'); }} className="text-[15px] font-semibold" style={{ color: 'var(--st-text-2)' }}>
-                  Tout afficher
-                </button>
-              ) : 'Toutes affichées'}
-            >
-              Catégories
-            </StudioSectionTitle>
-            <div className="flex flex-wrap gap-2">
-              {availableCategories.map((cat) => (
-                <StudioChip
-                  key={cat}
-                  label={cat}
-                  selected={selectedCategories.map((c) => c.toLowerCase().trim()).includes(cat.toLowerCase().trim())}
-                  onClick={() => toggleCategory(cat)}
-                />
-              ))}
+        {availableCategories.length > 0 && (() => {
+          const togglable = availableCategories.filter((c) => !isAdminHiddenCategory(c));
+          const shownCount = togglable.filter((c) => isCategoryShown(c)).length;
+          const allShown = shownCount === togglable.length;
+          return (
+            <div className="flex flex-col gap-3">
+              <StudioSectionTitle aside={`${shownCount} / ${togglable.length} affichées`}>Catégories sur cet écran</StudioSectionTitle>
+              <div className="flex items-center justify-between gap-4 px-1">
+                <StudioStatus tone={allShown ? 'ok' : 'warn'}>
+                  {allShown ? 'Toutes les catégories s’affichent' : `${togglable.length - shownCount} catégorie${togglable.length - shownCount > 1 ? 's' : ''} cachée${togglable.length - shownCount > 1 ? 's' : ''} sur cet écran`}
+                </StudioStatus>
+                {!allShown && (
+                  <StudioButton onClick={() => { setSelectedCategories([]); localStorage.removeItem('kds_selected_categories'); }}>Tout afficher</StudioButton>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {availableCategories.map((cat) => {
+                  const adminHidden = isAdminHiddenCategory(cat);
+                  const shown = isCategoryShown(cat);
+                  return (
+                    <div
+                      key={cat}
+                      onClick={() => !adminHidden && setShownCategory(cat, !shown)}
+                      className={`flex items-center gap-3 pl-4 pr-3 min-h-[64px] rounded-[18px] transition-colors duration-150 ${adminHidden ? '' : 'cursor-pointer active:bg-[var(--st-raised)]'}`}
+                      style={{ background: 'var(--st-card)' }}
+                    >
+                      <span
+                        className="flex-1 min-w-0 truncate text-[16px] font-medium"
+                        style={{ color: shown ? 'var(--st-text)' : 'var(--st-text-3)', textDecoration: shown ? 'none' : 'line-through' }}
+                      >
+                        {cat}
+                      </span>
+                      {adminHidden ? (
+                        <span className="text-[13px] font-medium flex-shrink-0" style={{ color: 'var(--st-text-3)' }}>Cachée dans l’admin</span>
+                      ) : (
+                        <StudioToggle checked={shown} onChange={() => setShownCategory(cat, !shown)} label={`Afficher ${cat}`} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </StudioSheet>
 
       {/* DISSOCIATION (code gérant, jamais affiché à l'écran) */}
