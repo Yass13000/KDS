@@ -319,20 +319,44 @@ const HeaderClock = React.memo(() => {
   );
 });
 
+// ── Horloge partagée (1 seul setInterval) : seuls les chronos se re-rendent chaque seconde, pas toute la page ──
+const nowListeners = new Set<() => void>();
+let nowValue = Date.now();
+let nowTimer: ReturnType<typeof setInterval> | null = null;
+const subscribeNow = (cb: () => void) => {
+  nowListeners.add(cb);
+  if (!nowTimer) {
+    nowValue = Date.now();
+    nowTimer = setInterval(() => {
+      nowValue = Date.now();
+      nowListeners.forEach(l => l());
+    }, 1000);
+  }
+  return () => {
+    nowListeners.delete(cb);
+    if (nowListeners.size === 0 && nowTimer) {
+      clearInterval(nowTimer);
+      nowTimer = null;
+    }
+  };
+};
+const useNowMs = () => React.useSyncExternalStore(subscribeNow, () => nowValue);
+// Ne se met à jour que toutes les 30 s (pour les calculs de programmation / retard)
+const useHalfMinuteTick = () => React.useSyncExternalStore(subscribeNow, () => Math.floor(nowValue / 30000));
+
 // 🟢 COMPOSANT TIMER AVEC DOUBLE MODE : 'countdown' (15:00 -> 00:00) OU 'elapsed' (00:00 -> +)
 const OrderTimer = React.memo(({ 
   createdAt, 
-  now, 
   scheduledTime, 
   targetPrepMinutes = 15,
   timerMode = 'countdown'
 }: { 
   createdAt: string; 
-  now: Date; 
   scheduledTime?: string; 
   targetPrepMinutes?: number;
   timerMode?: 'countdown' | 'elapsed';
 }) => {
+  const now = new Date(useNowMs());
   const created = new Date(createdAt).getTime();
   const schedTime = scheduledTime ? new Date(scheduledTime).getTime() : null;
   const isTrulyScheduled = schedTime && (schedTime - created) > (30 * 60 * 1000);
@@ -622,14 +646,7 @@ const paginatePortrait = (orders: any[]) => {
 };
 
 const KDS = () => {
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const minuteTick = Math.floor(now.getTime() / 30000);
+  const minuteTick = useHalfMinuteTick();
 
   const [orders, setOrders] = useState<any[]>([]);
   const [, setMissingIdError] = useState(false);
@@ -1104,7 +1121,7 @@ const KDS = () => {
       const past24Hours = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const { data, error } = await supabase
         .from('orders')
-        .select('id, status, created_at, scheduled_time, order_number, order_type_id, order_details, customer_name, customer_phone, actual_prep_time_seconds, prepared_at, comment') 
+        .select('id, status, created_at, scheduled_time, order_number, order_type_id, order_details, customer_name, customer_phone, actual_prep_time_seconds, prepared_at, comment, payment_status') 
         .eq('restaurant_id', activeRestoId)
         .gte('created_at', past24Hours.toISOString())
         .order('created_at', { ascending: true });
@@ -1158,17 +1175,27 @@ const KDS = () => {
     });
   }, []);
 
+  const ordersRef = useRef<any[]>(orders);
+  ordersRef.current = orders;
+  // Clé stable : ne change que si une commande arrive / disparaît ou si son contenu change (pas sur un changement de statut)
+  const orderContentKey = useMemo(
+    () => orders.map(o => `${o.id}:${typeof o.order_details === 'string' ? o.order_details.length : JSON.stringify(o.order_details ?? '').length}`).join('|'),
+    [orders]
+  );
+  const [optionConfigVersion, setOptionConfigVersion] = useState(0);
+
   useEffect(() => {
     let isMounted = true;
     const loadMapping = async () => {
-      if (orders.length === 0 || !activeRestoId) return;
-      const allItems = orders.flatMap(o => parseOrderDetails(o.order_details));
+      const current = ordersRef.current;
+      if (current.length === 0 || !activeRestoId) return;
+      const allItems = current.flatMap(o => parseOrderDetails(o.order_details));
       const mapping = await fetchOptionGroupMapping(allItems, activeRestoId);
       if (isMounted) setOptionGroupMapping(mapping);
     };
     loadMapping();
     return () => { isMounted = false; };
-  }, [orders, activeRestoId]);
+  }, [orderContentKey, activeRestoId, optionConfigVersion]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -1321,7 +1348,34 @@ const KDS = () => {
           setOrders(prev => prev.filter(o => String(o.id) !== String(payload.old.id)));
           return;
         }
-        fetchOrders();
+        const row: any = payload.new;
+        // Ligne incomplète (payload tronqué) : on retombe sur un rechargement complet
+        if (!row || row.id == null || row.order_details === undefined) {
+          fetchOrders();
+          return;
+        }
+        setOrders(prev => {
+          const id = String(row.id);
+          const idx = prev.findIndex(o => String(o.id) === id);
+          if (idx === -1) {
+            // Hors de la fenêtre des 24 h affichée : on ignore
+            if (new Date(row.created_at).getTime() < Date.now() - 24 * 60 * 60 * 1000) return prev;
+            return [...prev, row].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+          }
+          const cur = prev[idx];
+          // Écho de notre propre mise à jour optimiste : rien n'a changé, pas de re-rendu
+          if (
+            cur.status === row.status &&
+            cur.prepared_at === row.prepared_at &&
+            cur.actual_prep_time_seconds === row.actual_prep_time_seconds &&
+            cur.scheduled_time === row.scheduled_time &&
+            cur.comment === row.comment &&
+            JSON.stringify(cur.order_details) === JSON.stringify(row.order_details)
+          ) return prev;
+          const next = prev.slice();
+          next[idx] = { ...cur, ...row };
+          return next;
+        });
       })
       .subscribe();
 
@@ -1329,6 +1383,7 @@ const KDS = () => {
       .channel(`kds_optgroups_${activeRestoId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'option_groups', filter: `restaurant_id=eq.${activeRestoId}` }, () => {
         fetchKdsOptionsMetadata();
+        setOptionConfigVersion(v => v + 1);
       })
       .subscribe();
 
@@ -1336,6 +1391,7 @@ const KDS = () => {
       .channel(`kds_options_${activeRestoId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'options' }, () => {
         fetchKdsOptionsMetadata();
+        setOptionConfigVersion(v => v + 1);
       })
       .subscribe();
 
@@ -1363,80 +1419,82 @@ const KDS = () => {
     };
   }, [activeRestoId, fetchOrders, fetchCatalog, fetchKdsOptionsMetadata, fetchTheme, stopLoopingSound]);
 
-  const acceptOrder = async (orderId: string | number) => {
+  // ── Changement de statut optimiste : l'écran réagit tout de suite, la base suit en arrière-plan ──
+  const pendingStatusRef = useRef<Set<string>>(new Set());
+
+  const applyOptimisticUpdate = async (
+    orderId: string | number,
+    patch: Record<string, any>,
+    errorMsg: string,
+  ): Promise<boolean> => {
+    const id = String(orderId);
+    if (pendingStatusRef.current.has(id)) return false; // double appui ignoré
+    pendingStatusRef.current.add(id);
+
+    let previous: any = null;
+    setOrders(prev => prev.map(o => {
+      if (String(o.id) !== id) return o;
+      previous = o;
+      return { ...o, ...patch };
+    }));
+
     try {
-      const { error } = await supabase.from('orders').update({ status: 'En cours' }).eq('id', orderId);
+      const { error } = await supabase.from('orders').update(patch).eq('id', orderId);
       if (error) throw error;
-      setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? { ...o, status: 'En cours' } : o));
-      toast.success("Commande acceptée !");
-    } catch { toast.error("Erreur lors de l'acceptation"); }
+      return true;
+    } catch {
+      // Échec : on remet la commande dans son état précédent
+      if (previous) {
+        const restore = previous;
+        setOrders(prev => prev.map(o => String(o.id) === id ? restore : o));
+      }
+      toast.error(errorMsg);
+      return false;
+    } finally {
+      pendingStatusRef.current.delete(id);
+    }
+  };
+
+  const acceptOrder = async (orderId: string | number) => {
+    await applyOptimisticUpdate(orderId, { status: 'En cours' }, "Erreur lors de l'acceptation");
   };
 
   // 🟢 VALIDATION COMMANDE + ENREGISTREMENT DU TEMPS DE PRÉPARATION (actual_prep_time_seconds & prepared_at)
   const markOrderAsReady = async (orderId: string | number) => {
-    try {
-      const targetOrder = orders.find(o => String(o.id) === String(orderId));
-      let prepSeconds: number | null = null;
-      const readyTimestamp = new Date().toISOString();
+    const targetOrder = orders.find(o => String(o.id) === String(orderId));
+    let prepSeconds: number | null = null;
+    const readyTimestamp = new Date().toISOString();
 
-      if (targetOrder?.created_at) {
-        const createdMs = new Date(targetOrder.created_at).getTime();
-        if (!isNaN(createdMs)) {
-          prepSeconds = Math.max(0, Math.floor((Date.now() - createdMs) / 1000));
-        }
+    if (targetOrder?.created_at) {
+      const createdMs = new Date(targetOrder.created_at).getTime();
+      if (!isNaN(createdMs)) {
+        prepSeconds = Math.max(0, Math.floor((Date.now() - createdMs) / 1000));
       }
+    }
 
-      const updatePayload: Record<string, any> = { 
-        status: 'Prêt',
-        prepared_at: readyTimestamp
-      };
+    const patch: Record<string, any> = { status: 'Prêt', prepared_at: readyTimestamp };
+    if (prepSeconds !== null) patch.actual_prep_time_seconds = prepSeconds;
 
-      if (prepSeconds !== null) {
-        updatePayload.actual_prep_time_seconds = prepSeconds;
-      }
+    const ok = await applyOptimisticUpdate(orderId, patch, "Erreur lors de la validation");
+    if (!ok) return;
 
-      const { error } = await supabase
-        .from('orders')
-        .update(updatePayload)
-        .eq('id', orderId);
-
-      if (error) throw error;
-
-      setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? { 
-        ...o, 
-        status: 'Prêt',
-        actual_prep_time_seconds: prepSeconds,
-        prepared_at: readyTimestamp
-      } : o));
-
-      if (prepSeconds !== null) {
-        const mins = Math.floor(prepSeconds / 60);
-        const secs = prepSeconds % 60;
-        toast.success(`Commande prête en ${mins}m ${secs.toString().padStart(2, '0')}s !`);
-      } else {
-        toast.success("Commande prête !");
-      }
-    } catch { 
-      toast.error("Erreur lors de la validation"); 
+    if (prepSeconds !== null) {
+      const mins = Math.floor(prepSeconds / 60);
+      const secs = prepSeconds % 60;
+      toast.success(`Commande prête en ${mins}m ${secs.toString().padStart(2, '0')}s !`);
+    } else {
+      toast.success("Commande prête !");
     }
   };
 
   const revertOrder = async (orderId: string | number) => {
-    try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ 
-          status: 'En cours',
-          actual_prep_time_seconds: null,
-          prepared_at: null
-        })
-        .eq('id', orderId);
-
-      if (error) throw error;
-      toast.success("Commande replacée en cuisine !");
-      setIsHistoryOpen(false); 
-      fetchOrders();
-    } catch { toast.error("Erreur lors de la restauration"); }
+    setIsHistoryOpen(false);
+    const ok = await applyOptimisticUpdate(
+      orderId,
+      { status: 'En cours', actual_prep_time_seconds: null, prepared_at: null },
+      "Erreur lors de la restauration",
+    );
+    if (ok) toast.success("Commande replacée en cuisine !");
   };
 
   const handleForceSendToKitchen = (orderId: string | number) => {
@@ -2097,11 +2155,18 @@ const KDS = () => {
                   <div className={`${headerBgClass} px-[0.8vw] py-[0.8vh] flex justify-between items-center border-b border-black/30 flex-shrink-0 z-10`}>
                     <div className="flex items-center gap-[0.5vw]">
                       {isNewOrder && <BellRing className="w-[1.8vh] h-[1.8vh] text-white animate-bounce" />}
-                      {getOrderTypeBadge(order.order_type_id)}
+                      {order.payment_status && String(order.payment_status).trim().toLowerCase() !== 'paid' ? (
+                        // Non payée : « NP » et le type de commande s'affichent à tour de rôle au même endroit
+                        <span className="inline-grid place-items-center" title="Non payée">
+                          <span className="kds-swap-a [grid-area:1/1]">{getOrderTypeBadge(order.order_type_id)}</span>
+                          <span className="kds-swap-b [grid-area:1/1] text-[clamp(10px,1.15vh,15px)] font-black text-white bg-red-600 px-[0.6vw] py-[0.2vh] uppercase tracking-widest rounded-none shadow-sm">NP</span>
+                        </span>
+                      ) : (
+                        getOrderTypeBadge(order.order_type_id)
+                      )}
                     </div>
                     <OrderTimer 
                       createdAt={order.created_at} 
-                      now={now} 
                       scheduledTime={order.scheduled_time} 
                       targetPrepMinutes={targetPrepMinutes}
                       timerMode={timerMode}
