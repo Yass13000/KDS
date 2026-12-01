@@ -2205,7 +2205,8 @@ const KDS = () => {
                   {/* En-tête bord à bord : type | numéro (le plus large) | temps */}
                   <div className="grid grid-cols-[26%_1fr_30%] h-[5.4vh] min-h-[46px] flex-shrink-0 z-10 border-b border-black/40">
                     <div className={`relative ${headerBgClass} flex items-center justify-center gap-[0.3vw] text-white font-black text-[clamp(14px,2.2vh,30px)] leading-none tracking-wide`}>
-                      {order.payment_status && String(order.payment_status).trim().toLowerCase() !== 'paid' ? (
+                      {/* Livraison : pas d'alerte « NP » (paiement à la remise ou par la plateforme) */}
+                      {order.order_type_id !== ORDER_TYPE_IDS.LIVRAISON && order.payment_status && String(order.payment_status).trim().toLowerCase() !== 'paid' ? (
                         // Non payée : « NP » (fond rouge) et le type s'affichent à tour de rôle dans la case
                         <>
                           <span className={`kds-swap-a absolute inset-0 flex items-center justify-center gap-[0.3vw] ${headerBgClass}`}>
