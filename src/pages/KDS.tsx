@@ -2246,8 +2246,7 @@ const KDS = () => {
                         <div 
                           key={`col-${colIdx}`} 
                           className={`grid w-full h-full px-0.5 ${colIdx > 0 ? 'border-l-2 border-dashed border-slate-300' : ''}`}
-                          // Lignes plus hautes quand la commande est courte (jusqu'à 1,7×) : le texte s'agrandit avec elles
-                          style={{ gridTemplateRows: `repeat(${Math.max(1, columnLines.length)}, minmax(0, calc(100% / ${order.linesPerColumn} * ${columnLines.length < order.linesPerColumn ? 1.7 : 1})))`, alignContent: 'start' }}
+                          style={{ gridTemplateRows: `repeat(${order.linesPerColumn}, minmax(0, 1fr))` }}
                         >
                           {columnLines.map((line: any, lineIdx: number) => {
                             const isDone = !!doneItems[line.id];
@@ -2274,9 +2273,9 @@ const KDS = () => {
                                   onClick={() => toggleItemDone(line.id)}
                                   className={`min-h-0 w-full overflow-hidden flex items-stretch pr-[0.8vw] cursor-pointer transition-colors border-x border-slate-300 rounded-none ${isChunkFirst ? 'border-t' : ''} ${(!line.hasOptions || isChunkLast) ? 'border-b border-slate-400 shadow-sm' : 'border-b border-slate-200'} ${isDone ? 'bg-emerald-500' : 'bg-white'}`}
                                 >
-                                  {/* Quantité bord à bord : toute la hauteur de la ligne, aussi grosse que possible */}
-                                  <div className={`h-full aspect-[1.3/1] flex-shrink-0 flex items-center justify-center px-[0.2vw] ${isDone ? 'bg-emerald-700 text-white' : 'bg-zinc-950 text-white'}`}>
-                                    <FitText text={`${line.qty}x`} uppercase={false} ratio={0.62} min={11} max={60} allowTwoLines={false} className="font-black text-center tabular-nums" />
+                                  {/* Quantité bord à bord : carré sur la hauteur de la ligne, sans l'agrandir */}
+                                  <div className={`h-full aspect-square flex-shrink-0 flex items-center justify-center ${isDone ? 'bg-emerald-700 text-white' : 'bg-zinc-950 text-white'}`}>
+                                    <FitText text={`${line.qty}x`} uppercase={false} ratio={0.5} min={11} max={30} allowTwoLines={false} className="font-black text-center tabular-nums" />
                                   </div>
                                   <div className="flex-1 min-w-0 flex items-center pl-[0.7vw] py-[0.4vh]">
                                     <FitText text={line.name} ratio={currentProductFont.fit} min={11} max={46} className={`font-black ${isDone ? 'text-emerald-950' : 'text-slate-950'}`} />
