@@ -143,11 +143,15 @@ img {
   100% { transform: translate3d(-50%, 0, 0); }
 }
 
-/* KDS : badge « NP » et type de commande affichés à tour de rôle (CSS pur, aucun re-rendu React) */
-.kds-swap-a { animation: kdsSwapA 1.6s steps(1, end) infinite; }
-.kds-swap-b { animation: kdsSwapB 1.6s steps(1, end) infinite; }
-@keyframes kdsSwapA { 0% { visibility: visible; } 50% { visibility: hidden; } }
-@keyframes kdsSwapB { 0% { visibility: hidden; } 50% { visibility: visible; } }
+/* KDS : badge « NP » et type de commande affichés à tour de rôle (CSS pur, aucun re-rendu React)
+   Doux pour les yeux : 3 s sur chaque badge, fondu enchaîné de 0,5 s, pas de clignotement sec */
+.kds-swap-a { animation: kdsSwapA 6s ease-in-out infinite; }
+.kds-swap-b { animation: kdsSwapB 6s ease-in-out infinite; }
+@keyframes kdsSwapA { 0%, 46% { opacity: 1; } 54%, 96% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes kdsSwapB { 0%, 46% { opacity: 0; } 54%, 96% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .kds-swap-a, .kds-swap-b { animation-duration: 10s; }
+}
 
 .category-icon-container img {
   filter: brightness(0) saturate(100%) invert(21%) sepia(9%) saturate(1391%) hue-rotate(59deg) brightness(95%) contrast(91%);
