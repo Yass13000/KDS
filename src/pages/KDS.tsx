@@ -2254,9 +2254,11 @@ const KDS = () => {
                                 </div>
                               );
                             } else {
-                              let bgClass = (line.groupIdx % 2 === 0) ? 'bg-[#0f172a]' : 'bg-[#475569]';
+                              // Groupes d'options en alternance neutre (noir / anthracite) : le rouge « SANS » et le
+                              // vert « fait » ressortent seuls ; un seul « + » ambre (la couleur ne porte pas de sens).
+                              let bgClass = (line.groupIdx % 2 === 0) ? 'bg-[#18181b]' : 'bg-[#52525b]';
                               let textClass = 'text-white';
-                              let iconColor = (line.groupIdx % 2 === 0) ? 'text-amber-400' : 'text-cyan-300';
+                              let iconColor = 'text-amber-400';
                               let dividerClass = 'border-r border-white/20';
                               
                               if (isDone) {
