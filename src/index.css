@@ -169,4 +169,27 @@ p, span, h1, h2, h3, div, button {
 .font-dunkin, .font-helvetica, .price-tag {
   transform: translate3d(0, 0, 0) scale(1);
   -webkit-font-smoothing: subpixel-antialiased;
+}/* ───────────── Style Studio (écrans de gestion) — voir docs/STYLE.md ───────────── */
+@font-face {
+  font-family: 'BorneSans';
+  src: url('/fonts/Helvetica.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: swap;
+}
+.studio {
+  --st-bg: #0B0B0D;
+  --st-card: #161619;
+  --st-raised: #202024;
+  --st-line: rgba(255, 255, 255, 0.07);
+  --st-text: #F4F4F6;
+  --st-text-2: #9C9CA3;
+  --st-text-3: #64646B;
+  --st-accent: #2BD67B;
+  --st-warn: #FFB224;
+  --st-danger: #FF5A5F;
+  background: var(--st-bg);
+  color: var(--st-text);
+  font-family: 'BorneSans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'tnum' 1;
 }

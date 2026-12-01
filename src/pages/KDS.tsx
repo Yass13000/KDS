@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { getFormattedOrderOptions, fetchOptionGroupMapping } from '@/lib/orderFormatter';
 import { ScheduledOrdersModal } from '@/components/ScheduledOrdersModal';
+import { StudioSheet, StudioCard, StudioRow, StudioButton, StudioInput, StudioNote, StudioSectionTitle, StudioSegmented, StudioChip } from '@/ui/studio';
 
 const ORDER_TYPE_IDS = {
   SUR_PLACE: '633425b1-f86c-4c17-8cba-b258906ad317',
@@ -2599,367 +2600,172 @@ const KDS = () => {
         );
       })()}
 
-      {/* MODAL PARAMÈTRES ÉPURÉ */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
-          <div className="bg-secondary w-full max-w-3xl border border-white/10 flex flex-col rounded-none">
-            <div className="p-6 border-b border-white/10 flex justify-between items-center bg-secondary">
-              <h2 
-                className="text-xl font-black uppercase text-white flex items-center gap-3 cursor-pointer select-none" 
-                onClick={() => {
-                  setAdminUnlockCount(prev => {
-                    const next = prev + 1;
-                    if (next === 5) toast.info("Mode Administrateur déverrouillé");
-                    return next;
-                  });
-                }}
-              >
-                <Settings size={24}/> Paramètres KDS
-              </h2>
-              <button onClick={() => { setIsSettingsOpen(false); setAdminUnlockCount(0); }} className="text-white/50 hover:text-white p-1 cursor-pointer"><X size={24} /></button>
+      {/* RÉGLAGES (style Studio, voir docs/STYLE.md) */}
+      <StudioSheet
+        open={isSettingsOpen}
+        wide
+        zIndex={60}
+        onClose={() => { setIsSettingsOpen(false); setAdminUnlockCount(0); }}
+        title={
+          <span
+            className="select-none"
+            onClick={() => {
+              // 5 touchers sur le titre : réglages d'association (gérant)
+              setAdminUnlockCount((prev) => {
+                const next = prev + 1;
+                if (next === 5) toast.info('Association déverrouillée');
+                return next;
+              });
+            }}
+          >
+            Réglages
+          </span>
+        }
+      >
+        {adminUnlockCount >= 5 && (
+          <div className="flex flex-col gap-3">
+            <StudioSectionTitle>Association</StudioSectionTitle>
+            <StudioCard>
+              <div className="p-5 flex items-center gap-6">
+                <div className="p-2.5 bg-white rounded-[18px] flex-shrink-0">
+                  <img src={qrImageUrl} alt="QR code d'association" className="w-32 h-32 object-contain block" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-medium" style={{ color: 'var(--st-text-3)' }}>Code</div>
+                  <div className="font-mono text-[34px] font-semibold tracking-[0.16em]">{pairingCode.slice(0, 3)} {pairingCode.slice(3)}</div>
+                </div>
+              </div>
+            </StudioCard>
+            <div className="flex gap-3">
+              <StudioInput mono value={tempRestoId} onChange={(e) => setTempRestoId(e.target.value)} placeholder="Identifiant du restaurant" className="text-[15px]" />
+              <StudioButton variant="primary" onClick={handleSaveSettings}>Enregistrer</StudioButton>
             </div>
+            {activeRestoId && (
+              <StudioCard>
+                <StudioRow label="Dissocier cet écran" danger onClick={() => { setIsUnlinkModalOpen(true); setUnlinkPin(''); setUnlinkError(''); }} />
+              </StudioCard>
+            )}
+          </div>
+        )}
 
-            <div className="p-6 space-y-5 overflow-y-auto max-h-[75vh] custom-scrollbar">
-              
-              {/* SECTION ADMIN MASQUÉE */}
-              {adminUnlockCount >= 5 && (
-                <div className="border border-white/15 bg-black/60 p-5 rounded-2xl space-y-4">
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                    <span className="text-xs font-semibold uppercase tracking-[0.2em] text-neutral-300 flex items-center gap-2">
-                      <QrCode size={16} className="text-emerald-400" /> Administration & Appairage
-                    </span>
-                    <span className="text-[10px] bg-emerald-500/10 text-emerald-400 font-bold px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      Déverrouillé
-                    </span>
-                  </div>
+        <div className="flex flex-col gap-3">
+          <StudioSectionTitle>Chronomètre</StudioSectionTitle>
+          <StudioSegmented
+            value={timerMode}
+            onChange={(v) => handleChangeTimerMode(v)}
+            options={[
+              { value: 'countdown', label: `Décompte ${targetPrepMinutes} min` },
+              { value: 'elapsed', label: 'Temps écoulé' },
+            ]}
+          />
+        </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center bg-black/80 p-4 rounded-xl border border-white/10">
-                    <div className="flex flex-col items-center">
-                      <div className="bg-white p-2.5 rounded-xl shadow-lg">
-                        <img src={qrImageUrl} alt="QR Code KDS" className="w-32 h-32 object-contain block" />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col items-center text-center gap-1.5">
-                      <span className="text-[11px] font-medium uppercase tracking-[0.2em] text-neutral-400">
-                        Code d'association
-                      </span>
-                      <div className="font-mono font-light text-3xl tracking-[0.2em] text-white">
-                        {pairingCode.slice(0, 3)} {pairingCode.slice(3)}
-                      </div>
-                      <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1.5 pt-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        Prêt pour jumelage
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-neutral-400 uppercase tracking-wider mb-1.5">
-                      Identifiant Restaurant (UUID)
-                    </label>
-                    <div className="flex gap-2">
-                      <input 
-                        type="text" 
-                        value={tempRestoId} 
-                        onChange={(e) => setTempRestoId(e.target.value)} 
-                        placeholder="UUID du restaurant..."
-                        className="flex-1 bg-black/60 border border-white/20 px-3 py-2 text-white text-xs rounded-xl focus:outline-none focus:border-white/40" 
-                      />
-                      <button 
-                        type="button"
-                        onClick={handleSaveSettings} 
-                        className="bg-white hover:bg-neutral-200 text-black font-semibold uppercase px-4 py-2 text-xs rounded-xl transition-colors cursor-pointer"
-                      >
-                        Sauver
-                      </button>
-                    </div>
-                  </div>
-
-                  {activeRestoId && (
-                    <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-                      <span className="text-xs text-neutral-400">Déconnexion :</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsUnlinkModalOpen(true);
-                          setUnlinkPin('');
-                          setUnlinkError('');
-                        }}
-                        className="bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-xs font-semibold uppercase px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Unlink size={14} /> Dissocier (PIN)
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* 🟢 MODE DU CHRONOMÈTRE */}
-              <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-white mb-2 flex items-center gap-2">
-                  <Timer size={16} className="text-amber-500"/> Mode du chronomètre
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleChangeTimerMode('countdown')}
-                    className={`py-2.5 px-3 text-xs font-black uppercase border rounded-none transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                      timerMode === 'countdown'
-                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                        : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                    }`}
-                  >
-                    <Hourglass size={16} /> Décompte ({targetPrepMinutes}:00 → 00:00)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleChangeTimerMode('elapsed')}
-                    className={`py-2.5 px-3 text-xs font-black uppercase border rounded-none transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                      timerMode === 'elapsed'
-                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                        : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                    }`}
-                  >
-                    <Timer size={16} /> Temps écoulé (00:00 → +)
-                  </button>
-                </div>
-              </div>
-
-              {/* SONNERIE */}
-              <div className="border-t border-white/10 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-white mb-2 flex items-center gap-2">
-                  <BellRing size={16} className="text-amber-500"/> Sonnerie des commandes
-                </h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleChangeSoundType('chime')}
-                    className={`py-2 px-3 text-xs font-black uppercase border rounded-none transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                      soundType === 'chime'
-                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                        : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                    }`}
-                  >
-                    <Volume2 size={16} /> Carillon (Défaut)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleChangeSoundType('mp3')}
-                    className={`py-2 px-3 text-xs font-black uppercase border rounded-none transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                      soundType === 'mp3'
-                        ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                        : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                    }`}
-                  >
-                    <BellRing size={16} /> Fichier MP3
-                  </button>
-                </div>
-              </div>
-
-              {/* DISPOSITION GRILLE */}
-              <div className="border-t border-white/10 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-white mb-2 flex items-center gap-2">
-                  <LayoutGrid size={16} className="text-amber-500"/> Disposition grille
-                </h3>
-
-                {isPortrait ? (
-                  <div className="bg-amber-500/10 border border-amber-500/30 p-2.5 rounded-none flex items-center gap-2 text-amber-300 text-xs font-black uppercase">
-                    <Smartphone size={18} /> Mode Portrait (2×3)
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleChangeLayoutMode('5x1')}
-                      className={`py-2 px-3 border rounded-none transition-all flex items-center justify-center gap-2 font-black text-xs uppercase cursor-pointer ${
-                        landscapeLayoutMode === '5x1'
-                          ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                          : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      <Monitor size={16} /> 1 Ligne (5 Colonnes)
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleChangeLayoutMode('5x2')}
-                      className={`py-2 px-3 border rounded-none transition-all flex items-center justify-center gap-2 font-black text-xs uppercase cursor-pointer ${
-                        landscapeLayoutMode === '5x2'
-                          ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-md'
-                          : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      <LayoutGrid size={16} /> 2 Lignes (10 Cases)
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* POLICE PRODUITS */}
-              <div className="border-t border-white/10 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-white mb-2 flex items-center gap-2">
-                  <Type size={16} className="text-amber-500"/> Police produits
-                </h3>
-                <div className="grid grid-cols-4 gap-2">
-                  {Object.entries(PRODUCT_FONT_CONFIGS).map(([key, cfg]) => (
-                    <button
-                      key={key}
-                      onClick={() => handleChangeProductFontSize(key)}
-                      className={`py-2 px-2 font-black text-xs uppercase rounded-none transition-colors border cursor-pointer ${
-                        productFontSize === key
-                          ? 'bg-amber-500 text-slate-950 border-amber-500'
-                          : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      {cfg.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* POLICE OPTIONS */}
-              <div className="border-t border-white/10 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-white mb-2 flex items-center gap-2">
-                  <Type size={16} className="text-cyan-400"/> Police options
-                </h3>
-                <div className="grid grid-cols-3 gap-2">
-                  {Object.entries(OPTION_FONT_CONFIGS).map(([key, cfg]) => (
-                    <button
-                      key={key}
-                      onClick={() => handleChangeOptionFontSize(key)}
-                      className={`py-2 px-2 font-black text-xs uppercase rounded-none transition-colors border cursor-pointer ${
-                        optionFontSize === key
-                          ? 'bg-cyan-400 text-slate-900 border-cyan-400'
-                          : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      {cfg.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* GROUPEMENT OPTIONS */}
-              <div className="border-t border-white/10 pt-4">
-                <div className="flex items-center justify-between bg-white/5 px-4 py-3 border border-white/10 rounded-none">
-                  <span className="text-xs font-black uppercase text-white">
-                    Grouper les options
-                  </span>
-                  <button
-                    onClick={toggleGroupOptionsInline}
-                    className={`px-4 py-1.5 font-black text-xs uppercase rounded-none transition-colors cursor-pointer ${
-                      groupOptionsInline 
-                        ? 'bg-emerald-500 text-slate-900' 
-                        : 'bg-white/10 text-white hover:bg-white/20'
-                    }`}
-                  >
-                    {groupOptionsInline ? 'ACTIVÉ' : 'DÉSACTIVÉ'}
-                  </button>
-                </div>
-              </div>
-
-              {/* FILTRES CATÉGORIES */}
-              <div className="border-t border-white/10 pt-4">
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
-                    <Filter size={16} className="text-amber-500"/> Filtres par catégorie
-                  </h3>
-                  {selectedCategories.length > 0 && (
-                    <button 
-                      onClick={() => { setSelectedCategories([]); localStorage.removeItem('kds_selected_categories'); }} 
-                      className="text-xs text-red-400 font-bold uppercase cursor-pointer"
-                    >
-                      Tout afficher
-                    </button>
-                  )}
-                </div>
-                
-                <div className="flex flex-wrap gap-1.5">
-                  {availableCategories.map(cat => (
-                    <button 
-                      key={cat} 
-                      onClick={() => toggleCategory(cat)} 
-                      className={`px-3 py-1.5 text-xs font-black uppercase border rounded-none transition-colors cursor-pointer ${
-                        selectedCategories.map(c => c.toLowerCase().trim()).includes(cat.toLowerCase().trim()) 
-                          ? 'bg-amber-500 text-slate-950 border-amber-500' 
-                          : 'bg-transparent text-white/70 border-white/20 hover:border-white/40'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+        <div className="flex flex-col gap-3">
+          <StudioSectionTitle>Sonnerie</StudioSectionTitle>
+          <div className="flex gap-3 items-center">
+            <div className="flex-1">
+              <StudioSegmented
+                value={soundType}
+                onChange={(v) => handleChangeSoundType(v)}
+                options={[
+                  { value: 'chime', label: 'Carillon' },
+                  { value: 'mp3', label: 'Son MP3' },
+                ]}
+              />
             </div>
+            <StudioButton onClick={() => playConfiguredAlertSound()}>Tester</StudioButton>
           </div>
         </div>
-      )}
 
-      {/* MODAL DISSOCIATION (PIN 1234) */}
-      {isUnlinkModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-white/20 p-6 md:p-8 w-full max-w-md shadow-2xl rounded-2xl text-center">
-            <div className="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto mb-4 text-white">
-              <KeyRound className="w-6 h-6" />
-            </div>
+        <div className="flex flex-col gap-3">
+          <StudioSectionTitle>Grille</StudioSectionTitle>
+          {isPortrait ? (
+            <StudioNote>Écran vertical : 2 × 3 commandes.</StudioNote>
+          ) : (
+            <StudioSegmented
+              value={landscapeLayoutMode}
+              onChange={(v) => handleChangeLayoutMode(v)}
+              options={[
+                { value: '5x1', label: '5 commandes' },
+                { value: '5x2', label: '10 commandes' },
+              ]}
+            />
+          )}
+        </div>
 
-            <h2 className="text-xl font-bold uppercase tracking-wider text-white mb-2">
-              Dissocier l'écran KDS
-            </h2>
-            <p className="text-xs text-neutral-400 mb-6 leading-relaxed">
-              Veuillez saisir le code PIN de sécurité (1234) pour déconnecter cet écran et revenir à l'état initial d'appairage.
-            </p>
+        <div className="flex flex-col gap-3">
+          <StudioSectionTitle>Taille du texte</StudioSectionTitle>
+          <div className="text-[13px] font-medium px-1" style={{ color: 'var(--st-text-3)' }}>Produits</div>
+          <StudioSegmented
+            value={productFontSize}
+            onChange={(v) => handleChangeProductFontSize(v)}
+            options={Object.entries(PRODUCT_FONT_CONFIGS).map(([key, cfg]) => ({ value: key, label: cfg.label }))}
+          />
+          <div className="text-[13px] font-medium px-1 pt-1" style={{ color: 'var(--st-text-3)' }}>Options</div>
+          <StudioSegmented
+            value={optionFontSize}
+            onChange={(v) => handleChangeOptionFontSize(v)}
+            options={Object.entries(OPTION_FONT_CONFIGS).map(([key, cfg]) => ({ value: key, label: cfg.label }))}
+          />
+        </div>
 
-            <form onSubmit={handleConfirmUnlink} className="space-y-4">
-              <div>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={8}
-                  autoFocus
-                  placeholder="Code PIN"
-                  value={unlinkPin}
-                  onChange={(e) => {
-                    setUnlinkPin(e.target.value);
-                    if (unlinkError) setUnlinkError('');
-                  }}
-                  className="w-full bg-black border border-white/20 focus:border-white/60 text-white text-center text-2xl tracking-widest py-3 px-4 rounded-xl focus:outline-none font-mono"
+        <StudioCard>
+          <StudioRow label="Grouper les options" toggle={{ checked: groupOptionsInline, onChange: toggleGroupOptionsInline }} />
+        </StudioCard>
+
+        {availableCategories.length > 0 && (
+          <div className="flex flex-col gap-3">
+            <StudioSectionTitle
+              aside={selectedCategories.length > 0 ? (
+                <button type="button" onClick={() => { setSelectedCategories([]); localStorage.removeItem('kds_selected_categories'); }} className="text-[15px] font-semibold" style={{ color: 'var(--st-text-2)' }}>
+                  Tout afficher
+                </button>
+              ) : 'Toutes affichées'}
+            >
+              Catégories
+            </StudioSectionTitle>
+            <div className="flex flex-wrap gap-2">
+              {availableCategories.map((cat) => (
+                <StudioChip
+                  key={cat}
+                  label={cat}
+                  selected={selectedCategories.map((c) => c.toLowerCase().trim()).includes(cat.toLowerCase().trim())}
+                  onClick={() => toggleCategory(cat)}
                 />
-                {unlinkError && (
-                  <p className="text-xs text-rose-400 font-semibold mt-2">
-                    {unlinkError}
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsUnlinkModalOpen(false);
-                    setUnlinkPin('');
-                    setUnlinkError('');
-                  }}
-                  className="bg-white/10 hover:bg-white/15 text-white font-medium text-xs uppercase py-3 rounded-xl transition-colors cursor-pointer"
-                >
-                  Annuler
-                </button>
-
-                <button
-                  type="submit"
-                  className="bg-white hover:bg-neutral-200 text-black font-semibold text-xs uppercase py-3 rounded-xl transition-colors cursor-pointer shadow-md"
-                >
-                  Confirmer
-                </button>
-              </div>
-            </form>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </StudioSheet>
+
+      {/* DISSOCIATION (code gérant, jamais affiché à l'écran) */}
+      <StudioSheet
+        open={isUnlinkModalOpen}
+        zIndex={70}
+        title="Dissocier l'écran"
+        subtitle="Code gérant"
+        onClose={() => { setIsUnlinkModalOpen(false); setUnlinkPin(''); setUnlinkError(''); }}
+        footer={
+          <>
+            <StudioButton onClick={() => { setIsUnlinkModalOpen(false); setUnlinkPin(''); setUnlinkError(''); }}>Annuler</StudioButton>
+            <StudioButton variant="danger" onClick={() => handleConfirmUnlink()}>Dissocier</StudioButton>
+          </>
+        }
+      >
+        <form onSubmit={handleConfirmUnlink} className="flex flex-col gap-2">
+          <StudioInput
+            type="password"
+            inputMode="numeric"
+            maxLength={8}
+            autoFocus
+            placeholder="Code"
+            value={unlinkPin}
+            onChange={(e) => { setUnlinkPin(e.target.value); if (unlinkError) setUnlinkError(''); }}
+            className="text-center tracking-[0.4em] font-mono"
+          />
+          {unlinkError && <StudioNote tone="danger">{unlinkError}</StudioNote>}
+        </form>
+      </StudioSheet>
     </div>
   );
 };
