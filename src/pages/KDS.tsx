@@ -2275,7 +2275,8 @@ const KDS = () => {
                                   className={`min-h-0 w-full overflow-hidden flex items-stretch pr-[0.8vw] cursor-pointer transition-colors border-x border-slate-300 rounded-none ${isChunkFirst ? 'border-t' : ''} ${(!line.hasOptions || isChunkLast) ? 'border-b border-slate-400 shadow-sm' : 'border-b border-slate-200'} ${isDone ? 'bg-emerald-500' : 'bg-white'}`}
                                 >
                                   {/* Quantité bord à bord : carré sur la hauteur de la ligne, sans l'agrandir */}
-                                  <div className={`h-full aspect-square flex-shrink-0 flex items-center justify-center ${isDone ? 'bg-emerald-700 text-white' : 'bg-zinc-950 text-white'}`}>
+                                  {/* 1x discret (gris clair) ; 2x et plus en ambre pour ne jamais rater un multiple */}
+                                  <div className={`h-full aspect-square flex-shrink-0 flex items-center justify-center ${isDone ? 'bg-emerald-700 text-white' : Number(line.qty) > 1 ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-200 text-zinc-950'}`}>
                                     <FitText text={`${line.qty}x`} uppercase={false} ratio={0.5} min={11} max={30} allowTwoLines={false} className="font-black text-center tabular-nums" />
                                   </div>
                                   <div className="flex-1 min-w-0 flex items-center pl-[0.7vw] py-[0.4vh]">
