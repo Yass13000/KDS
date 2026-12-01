@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { getFormattedOrderOptions, fetchOptionGroupMapping } from '@/lib/orderFormatter';
 import { ScheduledOrdersModal } from '@/components/ScheduledOrdersModal';
+import FitText, { FitGroup } from '@/components/FitText';
 import { StudioSheet, StudioCard, StudioRow, StudioButton, StudioInput, StudioNote, StudioSectionTitle, StudioSegmented, StudioStatus, StudioToggle } from '@/ui/studio';
 
 const ORDER_TYPE_IDS = {
@@ -61,43 +62,50 @@ export const isRealScheduledOrder = (order: any, now: Date, maxPrepMinutes = 0) 
 };
 
 // POLICES FLUIDES ADAPTÉES AU VIEWPORT
-const PRODUCT_FONT_CONFIGS: Record<string, { label: string; textClass: string; qtyClass: string }> = {
+const PRODUCT_FONT_CONFIGS: Record<string, { label: string; textClass: string; qtyClass: string; fit: number }> = {
   small: { 
+    fit: 0.44, // part de la hauteur de la ligne occupée par le texte (ajustement automatique)
     label: 'Petite', 
     textClass: 'text-[clamp(12px,1.3vh,18px)] leading-tight', 
     qtyClass: 'text-[clamp(11px,1.2vh,16px)]' 
   },
   normal: { 
+    fit: 0.54, // part de la hauteur de la ligne occupée par le texte (ajustement automatique)
     label: 'Normale', 
     textClass: 'text-[clamp(14px,1.65vh,23px)] leading-tight', 
     qtyClass: 'text-[clamp(13px,1.45vh,20px)]' 
   },
   large: { 
+    fit: 0.62, // part de la hauteur de la ligne occupée par le texte (ajustement automatique)
     label: 'Grande', 
     textClass: 'text-[clamp(16px,1.95vh,27px)] leading-tight', 
     qtyClass: 'text-[clamp(15px,1.75vh,23px)]' 
   },
   xlarge: { 
+    fit: 0.7, // part de la hauteur de la ligne occupée par le texte (ajustement automatique)
     label: 'Très grande', 
     textClass: 'text-[clamp(18px,2.3vh,32px)] leading-tight', 
     qtyClass: 'text-[clamp(17px,2.05vh,27px)]' 
   }
 };
 
-const OPTION_FONT_CONFIGS: Record<string, { label: string; single: string; double: string; triple: string }> = {
+const OPTION_FONT_CONFIGS: Record<string, { label: string; single: string; double: string; triple: string; fit: number }> = {
   small: {
+    fit: 0.42,
     label: 'Petite',
     single: 'text-[clamp(11px,1.2vh,16px)] leading-tight',
     double: 'text-[clamp(10px,1.1vh,15px)] tracking-tight leading-tight',
     triple: 'text-[clamp(9.5px,1.0vh,13.5px)] tracking-tighter leading-none'
   },
   normal: {
+    fit: 0.5,
     label: 'Normale',
     single: 'text-[clamp(13px,1.45vh,19px)] leading-tight',
     double: 'text-[clamp(11.5px,1.25vh,17px)] tracking-tight leading-tight',
     triple: 'text-[clamp(10.5px,1.15vh,15px)] tracking-tighter leading-none'
   },
   large: {
+    fit: 0.58,
     label: 'Grande',
     single: 'text-[clamp(15px,1.7vh,23px)] leading-tight',
     double: 'text-[clamp(13.5px,1.45vh,19px)] tracking-tight leading-tight',
@@ -2238,7 +2246,8 @@ const KDS = () => {
                         <div 
                           key={`col-${colIdx}`} 
                           className={`grid w-full h-full px-0.5 ${colIdx > 0 ? 'border-l-2 border-dashed border-slate-300' : ''}`}
-                          style={{ gridTemplateRows: `repeat(${order.linesPerColumn}, minmax(0, 1fr))` }}
+                          // Lignes plus hautes quand la commande est courte (jusqu'à 1,7×) : le texte s'agrandit avec elles
+                          style={{ gridTemplateRows: `repeat(${Math.max(1, columnLines.length)}, minmax(0, calc(100% / ${order.linesPerColumn} * ${columnLines.length < order.linesPerColumn ? 1.7 : 1})))`, alignContent: 'start' }}
                         >
                           {columnLines.map((line: any, lineIdx: number) => {
                             const isDone = !!doneItems[line.id];
@@ -2253,9 +2262,7 @@ const KDS = () => {
                                   title={line.text}
                                 >
                                   <span className="flex-shrink-0 text-[clamp(12px,1.4vh,18px)] leading-none" aria-hidden="true">💬</span>
-                                  <span className={`${currentOptionFont.single} font-black leading-tight line-clamp-2 break-words`}>
-                                    {line.text}
-                                  </span>
+                                  <FitText text={line.text} uppercase={false} ratio={currentOptionFont.fit} min={11} max={38} className="font-black" />
                                 </div>
                               );
                             }
@@ -2265,14 +2272,15 @@ const KDS = () => {
                                 <div 
                                   key={line.id}
                                   onClick={() => toggleItemDone(line.id)}
-                                  className={`min-h-0 w-full overflow-hidden flex items-center px-[0.8vw] py-[0.4vh] cursor-pointer transition-colors border-x border-slate-300 rounded-none ${isChunkFirst ? 'border-t' : ''} ${(!line.hasOptions || isChunkLast) ? 'border-b border-slate-400 shadow-sm' : 'border-b border-slate-200'} ${isDone ? 'bg-emerald-500' : 'bg-white'}`}
+                                  className={`min-h-0 w-full overflow-hidden flex items-stretch pr-[0.8vw] cursor-pointer transition-colors border-x border-slate-300 rounded-none ${isChunkFirst ? 'border-t' : ''} ${(!line.hasOptions || isChunkLast) ? 'border-b border-slate-400 shadow-sm' : 'border-b border-slate-200'} ${isDone ? 'bg-emerald-500' : 'bg-white'}`}
                                 >
-                                  <span className={`px-[0.5vw] py-[0.3vh] rounded-none ${currentProductFont.qtyClass} font-black mr-[0.6vw] flex-shrink-0 leading-none ${isDone ? 'bg-emerald-700 text-white' : 'bg-slate-900 text-white'}`}>
-                                    {line.qty}x
-                                  </span>
-                                  <span className={`${currentProductFont.textClass} font-black uppercase leading-tight truncate ${isDone ? 'text-emerald-950' : 'text-slate-950'}`}>
-                                    {line.name}
-                                  </span>
+                                  {/* Quantité bord à bord : toute la hauteur de la ligne, aussi grosse que possible */}
+                                  <div className={`h-full aspect-[1.3/1] flex-shrink-0 flex items-center justify-center px-[0.2vw] ${isDone ? 'bg-emerald-700 text-white' : 'bg-zinc-950 text-white'}`}>
+                                    <FitText text={`${line.qty}x`} uppercase={false} ratio={0.62} min={11} max={60} allowTwoLines={false} className="font-black text-center tabular-nums" />
+                                  </div>
+                                  <div className="flex-1 min-w-0 flex items-center pl-[0.7vw] py-[0.4vh]">
+                                    <FitText text={line.name} ratio={currentProductFont.fit} min={11} max={46} className={`font-black ${isDone ? 'text-emerald-950' : 'text-slate-950'}`} />
+                                  </div>
                                 </div>
                               );
                             } else {
@@ -2314,6 +2322,7 @@ const KDS = () => {
                                   onClick={() => toggleItemDone(line.id)}
                                   className={`min-h-0 w-full overflow-hidden flex items-stretch cursor-pointer transition-colors border-x border-slate-300 rounded-none border-b border-black/40 ${bgClass} ${isChunkFirst ? 'border-t' : ''} ${isChunkLast ? 'shadow-sm' : ''}`}
                                 >
+                                  <FitGroup>
                                   {itemsList.map((opt: any, optIdx: number) => (
                                     <div 
                                       key={optIdx} 
@@ -2322,11 +2331,10 @@ const KDS = () => {
                                       <span className={`text-[clamp(11px,1.2vh,16px)] font-black flex-shrink-0 leading-none ${iconColor}`}>
                                         {opt.isSans ? '✕' : '+'}
                                       </span>
-                                      <span className={`${optFontSizeClass} font-black uppercase leading-tight truncate w-full ${textClass}`}>
-                                        {opt.qty > 1 ? `${opt.qty}x ` : ''}{opt.name}
-                                      </span>
+                                      <FitText text={`${opt.qty > 1 ? `${opt.qty}x ` : ''}${opt.name}`} ratio={currentOptionFont.fit} min={10} max={38} className={`font-black ${textClass}`} />
                                     </div>
                                   ))}
+                                  </FitGroup>
                                 </div>
                               );
                             }
