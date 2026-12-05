@@ -1463,8 +1463,11 @@ const KDS = () => {
     }));
 
     try {
-      const { error } = await supabase.from('orders').update(patch).eq('id', orderId);
+      // .select : une mise à jour refusée par la base (badge absent) touche 0 ligne sans erreur ;
+      // on le détecte pour ne pas afficher « Prêt » alors que rien n'est enregistré
+      const { data, error } = await supabase.from('orders').update(patch).eq('id', orderId).select('id');
       if (error) throw error;
+      if (Array.isArray(data) && data.length === 0) throw new Error('aucune ligne modifiée');
       return true;
     } catch {
       // Échec : on remet la commande dans son état précédent
