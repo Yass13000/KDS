@@ -30,7 +30,8 @@ import {
   Ban,
   Eye
 } from 'lucide-react';
-import { getFormattedOrderOptions, fetchOptionGroupMapping } from '@/lib/orderFormatter';
+import { getFormattedOrderOptions, fetchRestaurantOptionMapping } from '@/lib/orderFormatter';
+import { parseCachedMapping, shouldReplaceMapping, type OptionGroupMapping } from '@/lib/optionGroupMapping';
 import { ScheduledOrdersModal } from '@/components/ScheduledOrdersModal';
 import FitText, { FitGroup } from '@/components/FitText';
 import { StudioSheet, StudioCard, StudioRow, StudioButton, StudioInput, StudioNote, StudioSectionTitle, StudioSegmented, StudioStatus, StudioToggle } from '@/ui/studio';
@@ -817,7 +818,7 @@ const KDS = () => {
   const [optionNameKdsDict, setOptionNameKdsDict] = useState<Record<string, string>>({});
 
   const [doneItems, setDoneItems] = useState<Record<string, boolean>>({});
-  const [optionGroupMapping, setOptionGroupMapping] = useState<Record<string, any>>({});
+  const [optionGroupMapping, setOptionGroupMapping] = useState<Partial<OptionGroupMapping>>({});
 
   useEffect(() => {
     if (activeRestoId && adminUnlockCount < 5) return;
@@ -1199,27 +1200,38 @@ const KDS = () => {
     });
   }, []);
 
-  const ordersRef = useRef<any[]>(orders);
-  ordersRef.current = orders;
-  // Clé stable : ne change que si une commande arrive / disparaît ou si son contenu change (pas sur un changement de statut)
-  const orderContentKey = useMemo(
-    () => orders.map(o => `${o.id}:${typeof o.order_details === 'string' ? o.order_details.length : JSON.stringify(o.order_details ?? '').length}`).join('|'),
-    [orders]
-  );
   const [optionConfigVersion, setOptionConfigVersion] = useState(0);
 
+  // Réglages cuisine du restaurant (quelles options cacher). Une panne de la base ne doit JAMAIS les effacer :
+  // copie gardée sur la tablette, ancienne version conservée en cas d'échec, nouvel essai automatique.
   useEffect(() => {
-    let isMounted = true;
-    const loadMapping = async () => {
-      const current = ordersRef.current;
-      if (current.length === 0 || !activeRestoId) return;
-      const allItems = current.flatMap(o => parseOrderDetails(o.order_details));
-      const mapping = await fetchOptionGroupMapping(allItems, activeRestoId);
-      if (isMounted) setOptionGroupMapping(mapping);
+    if (!activeRestoId) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cacheKey = `kds_option_mapping_${activeRestoId}`;
+
+    let cached: OptionGroupMapping | undefined;
+    try { cached = parseCachedMapping(localStorage.getItem(cacheKey)); } catch { /* stockage indisponible */ }
+    if (cached) setOptionGroupMapping(cached);
+
+    const load = async (attempt: number) => {
+      try {
+        const next = await fetchRestaurantOptionMapping(activeRestoId);
+        if (!alive) return;
+        setOptionGroupMapping(cur => (shouldReplaceMapping(cur, next) ? next : cur));
+        if (Object.keys(next.groups).length > 0) {
+          try { localStorage.setItem(cacheKey, JSON.stringify(next)); } catch { /* stockage plein : sans effet */ }
+        }
+        timer = setTimeout(() => load(0), 10 * 60 * 1000); // filet de sécurité : relecture toutes les 10 min
+      } catch (e) {
+        console.error('Réglages cuisine indisponibles, on garde les précédents', e);
+        if (!alive) return;
+        timer = setTimeout(() => load(attempt + 1), Math.min(60_000, 3_000 * 2 ** attempt));
+      }
     };
-    loadMapping();
-    return () => { isMounted = false; };
-  }, [orderContentKey, activeRestoId, optionConfigVersion]);
+    load(0);
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [activeRestoId, optionConfigVersion]);
 
   useEffect(() => {
     const handleOnline = () => {

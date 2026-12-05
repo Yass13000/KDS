@@ -1,5 +1,12 @@
 // @ts-nocheck
 import { supabase } from '@/lib/supabaseClient';
+import {
+  buildOptionGroupMapping,
+  emptyOptionGroupMapping,
+  findOptionGroup,
+  type GroupMeta,
+  type OptionGroupMapping,
+} from './optionGroupMapping';
 
 export interface FormattedOptionItem {
   id?: string | number;
@@ -21,25 +28,7 @@ export interface FormattedOptionGroup {
   items: FormattedOptionItem[];
 }
 
-export interface GroupMeta {
-  id: string | number;
-  name: string;
-  sort_kds: number;
-  hide_if_solo: boolean;
-  show_on_kds: boolean;
-}
-
-const safeParseJSON = (data: unknown): Record<string, unknown> => {
-  if (typeof data === 'object' && data !== null) return data as Record<string, unknown>;
-  if (typeof data === 'string') {
-    try {
-      return JSON.parse(data);
-    } catch {
-      return {};
-    }
-  }
-  return {};
-};
+export type { GroupMeta, OptionGroupMapping } from './optionGroupMapping';
 
 const safeParseFloat = (val: unknown): number => {
   const num = parseFloat(String(val ?? 0));
@@ -106,155 +95,42 @@ const detectCategoryHeuristic = (name: string): { name: string; sort_kds: number
 };
 
 /**
- * 🟢 1. MAPPING DES GROUPES DEPUIS SUPABASE (AVEC SHOW_ON_KDS, HIDE_IF_SOLO ET SORT_KDS)
+ * 🟢 1. RÉGLAGES DES GROUPES D'OPTIONS D'UN RESTAURANT (SHOW_ON_KDS, HIDE_IF_SOLO, SORT_KDS)
+ * Toute la configuration du restaurant, chargée d'un coup (et non commande par commande).
+ * Lève une erreur si la base ne répond pas : l'appelant garde alors ses réglages précédents,
+ * il ne faut JAMAIS les remplacer par du vide (tout s'afficherait en cuisine).
+ * Groupes, options et produits restent dans des tables séparées : voir optionGroupMapping.ts
  */
-export const fetchOptionGroupMapping = async (
-  items: any[], 
-  activeRestoId?: string
-): Promise<Record<string, GroupMeta>> => {
-  if (!items || items.length === 0) return {};
+export const fetchRestaurantOptionMapping = async (restaurantId: string): Promise<OptionGroupMapping> => {
+  if (!restaurantId) throw new Error('restaurant manquant');
 
-  const allCandidateIds = new Set<string>();
-  const explicitGroupIds = new Set<string>();
-
-  const collectIds = (arr: any) => {
-    if (!Array.isArray(arr)) return;
-    arr.forEach((o: any) => {
-      if (!o) return;
-      if (o.options && Array.isArray(o.options)) {
-        if (o.groupId !== undefined && o.groupId !== null && String(o.groupId).trim() !== '') {
-          explicitGroupIds.add(String(o.groupId));
-        }
-        if (o.option_group_id) explicitGroupIds.add(String(o.option_group_id));
-        if (o.group_id) explicitGroupIds.add(String(o.group_id));
-        collectIds(o.options);
-      } else {
-        if (o.option_group_id) explicitGroupIds.add(String(o.option_group_id));
-        if (o.group_id) explicitGroupIds.add(String(o.group_id));
-        if (o.groupId !== undefined && o.groupId !== null && String(o.groupId).trim() !== '') {
-          explicitGroupIds.add(String(o.groupId));
-        }
-
-        if (o.id) {
-          const strId = String(o.id).replace('dyn_', '');
-          if (strId) allCandidateIds.add(strId);
-        }
-        if (o.original_product_id) {
-          allCandidateIds.add(String(o.original_product_id));
-        }
-      }
-    });
-  };
-
-  items.forEach(item => {
-    if (!item) return;
-    collectIds(item.selectedSubOptions);
-    collectIds(item.options);
-    collectIds(item.flatOptions);
-    collectIds(item.directSubOptions);
-    collectIds(item.boissonSubChoices);
-    collectIds(item.accompagnementSubChoices);
-
-    if (item.boisson && typeof item.boisson === 'object' && item.boisson.id) {
-      allCandidateIds.add(String(item.boisson.id));
-    }
-    if (item.accompagnement && typeof item.accompagnement === 'object' && item.accompagnement.id) {
-      allCandidateIds.add(String(item.accompagnement.id));
-    }
-
-    if (typeof item.selections === 'object' && item.selections !== null) {
-      Object.entries(item.selections).forEach(([grpKey, val]) => {
-        if (grpKey && !isNaN(Number(grpKey))) explicitGroupIds.add(String(grpKey));
-        if (Array.isArray(val)) collectIds(val);
-      });
-    }
-  });
-
-  const mapping: Record<string, GroupMeta> = {};
-
-  try {
-    let groupsQuery = supabase
+  const [groupsRes, menusRes, productsRes] = await Promise.all([
+    supabase
       .from('option_groups')
-      .select('id, name, hide_if_solo, show_on_kds, sort_kds, target_category_name, target_subcategory_id, product_overrides');
+      .select('id, name, hide_if_solo, show_on_kds, sort_kds, target_category_name, target_subcategory_id, product_overrides')
+      .or(`restaurant_id.eq.${restaurantId},restaurant_id.is.null`),
+    supabase.from('product_option_groups').select('product_id, option_group_id').eq('restaurant_id', restaurantId),
+    // Produits du restaurant seulement : un produit d'un autre restaurant ne décide jamais de l'affichage
+    supabase.from('product').select('id, category, subcategory_id').eq('restaurant_id', restaurantId),
+  ]);
+  if (groupsRes.error) throw groupsRes.error;
+  if (menusRes.error) throw menusRes.error;
+  if (productsRes.error) throw productsRes.error;
 
-    if (activeRestoId) {
-      groupsQuery = groupsQuery.or(`restaurant_id.eq.${activeRestoId},restaurant_id.is.null`);
-    }
-
-    const { data: allGroups } = await groupsQuery;
-
-    const groupByIdMap: Record<string | number, GroupMeta> = {};
-
-    if (allGroups) {
-      allGroups.forEach((grp: any) => {
-        const meta: GroupMeta = {
-          id: grp.id,
-          name: grp.name,
-          sort_kds: typeof grp.sort_kds === 'number' ? grp.sort_kds : 0,
-          hide_if_solo: grp.hide_if_solo === true,
-          show_on_kds: grp.show_on_kds !== false
-        };
-
-        groupByIdMap[grp.id] = meta;
-        groupByIdMap[String(grp.id)] = meta;
-        mapping[`grp_${grp.id}`] = meta;
-        mapping[String(grp.id)] = meta;
-
-        // Détection des overrides (produits dynamiques assignés à ce groupe)
-        const overrides = safeParseJSON(grp.product_overrides);
-        Object.keys(overrides).forEach(pId => {
-          mapping[pId] = meta;
-          mapping[`dyn_${pId}`] = meta;
-        });
-      });
-    }
-
-    const cleanIds = Array.from(allCandidateIds).filter(id => id && !isNaN(Number(id)));
-
-    if (cleanIds.length > 0) {
-      const { data: linksData } = await supabase
-        .from('option_group_links')
-        .select('option_id, group_id')
-        .in('option_id', cleanIds);
-
-      if (linksData && linksData.length > 0) {
-        linksData.forEach(link => {
-          if (link.option_id && link.group_id && groupByIdMap[link.group_id]) {
-            const meta = groupByIdMap[link.group_id];
-            const strOptId = String(link.option_id);
-            mapping[strOptId] = meta;
-            mapping[`dyn_${strOptId}`] = meta;
-          }
-        });
-      }
-
-      const { data: productsData } = await supabase
-        .from('product')
-        .select('id, name, category, subcategory_id')
-        .in('id', cleanIds);
-
-      if (productsData && allGroups) {
-        productsData.forEach(p => {
-          const strPId = String(p.id);
-          if (!mapping[strPId]) {
-            const cat = p.category ? String(p.category).trim().toUpperCase() : '';
-            const matchedGroup = allGroups.find((g: any) => 
-              (g.target_category_name && String(g.target_category_name).trim().toUpperCase() === cat) ||
-              (g.target_subcategory_id && g.target_subcategory_id === p.subcategory_id)
-            );
-            if (matchedGroup && groupByIdMap[matchedGroup.id]) {
-              mapping[strPId] = groupByIdMap[matchedGroup.id];
-              mapping[`dyn_${strPId}`] = groupByIdMap[matchedGroup.id];
-            }
-          }
-        });
-      }
-    }
-  } catch (e) {
-    console.error("Erreur chargement mapping option groups :", e);
+  const groupIds = (groupsRes.data || []).map((g: any) => g.id);
+  let links: any[] = [];
+  if (groupIds.length > 0) {
+    const linksRes = await supabase.from('option_group_links').select('option_id, group_id').in('group_id', groupIds);
+    if (linksRes.error) throw linksRes.error;
+    links = linksRes.data || [];
   }
 
-  return mapping;
+  return buildOptionGroupMapping({
+    groups: groupsRes.data,
+    links,
+    products: productsRes.data,
+    menuGroups: menusRes.data,
+  });
 };
 
 /**
@@ -262,7 +138,7 @@ export const fetchOptionGroupMapping = async (
  */
 export const getFormattedOrderOptions = (
   item: any, 
-  groupMapping: Record<string, any> = {}
+  groupMapping: Partial<OptionGroupMapping> = emptyOptionGroupMapping()
 ): FormattedOptionGroup[] => {
   const isSolo = checkIsSolo(item);
   let rawOptions: any[] = [];
@@ -407,16 +283,9 @@ export const getFormattedOrderOptions = (
       return;
     }
 
-    // Résolution métadonnées du groupe
-    const strOptId = opt.id ? String(opt.id) : '';
-    const cleanOptId = strOptId.replace('dyn_', '');
+    // Résolution du groupe : groupe explicite, produit (dyn_X) ou option, sans jamais les confondre
     const explicitGrpId = opt.option_group_id || opt.group_id || opt.groupId;
-
-    const groupMeta: GroupMeta | undefined = 
-      (explicitGrpId && (groupMapping[`grp_${explicitGrpId}`] || groupMapping[String(explicitGrpId)])) ||
-      groupMapping[strOptId] ||
-      groupMapping[cleanOptId] ||
-      groupMapping[`dyn_${cleanOptId}`];
+    const groupMeta: GroupMeta | undefined = findOptionGroup(groupMapping, opt, item);
 
     // 🛑 RÈGLE DEMANDÉE : Masquer uniquement les groupes d'options ayant show_on_kds === false
     const isShowOnKds = (groupMeta?.show_on_kds !== false) && (opt.show_on_kds !== false);
@@ -502,7 +371,7 @@ export const buildClientReceiptPayload = (params: {
   deliveryFee?: number;
   finalTotal: number;
   clientInfo?: any;
-  groupMapping?: Record<string, any>;
+  groupMapping?: Partial<OptionGroupMapping>;
   orderDate?: string;
 }) => {
   const {
@@ -596,7 +465,7 @@ export const buildKitchenReceiptPayload = (params: {
   isPaid?: boolean;
   orderDate?: string;
   items?: any[];
-  groupMapping?: Record<string, any>;
+  groupMapping?: Partial<OptionGroupMapping>;
 }) => {
   const {
     orderId = '',
@@ -655,7 +524,7 @@ export const buildKitchenReceiptPayload = (params: {
  */
 export const buildReceiptPayloadFromOrder = async (
   order: any,
-  optionGroupMapping: Record<string, any> = {},
+  optionGroupMapping: Partial<OptionGroupMapping> = {},
   prefixOrderType: string = ''
 ) => {
   if (!order) return null;
