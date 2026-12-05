@@ -1,6 +1,8 @@
 // @ts-nocheck
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { subscribeOrders } from '@/lib/ordersLive';
+import { startSignals, onSignal } from '@/lib/signals';
 import { toast } from 'sonner';
 import { 
   Clock, 
@@ -1377,9 +1379,9 @@ const KDS = () => {
     fetchTheme();
     if (!activeRestoId) return;
 
-    const ordersChannel = supabase
-      .channel(`kds_orders_${activeRestoId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `restaurant_id=eq.${activeRestoId}` }, (payload) => {
+    // Commandes : abonnement partagé de l'appareil (diffusion du restaurant si active, direct sinon)
+    const stopOrders = subscribeOrders(activeRestoId, (payload) => {
+        if (payload.eventType === 'RESYNC') { fetchOrders(); return; }
         if (payload.eventType === 'DELETE') {
           setOrders(prev => prev.filter(o => String(o.id) !== String(payload.old.id)));
           return;
@@ -1412,24 +1414,23 @@ const KDS = () => {
           next[idx] = { ...cur, ...row };
           return next;
         });
-      })
-      .subscribe();
+    });
 
-    const optionGroupsChannel = supabase
-      .channel(`kds_optgroups_${activeRestoId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'option_groups', filter: `restaurant_id=eq.${activeRestoId}` }, () => {
+    // Menu modifié (admin, caisse) : réglages des options et carte relus tout de suite, au plus toutes les 20 s.
+    // Remplace les abonnements aux options, groupes et catégories (tables non diffusées : ils ne recevaient rien).
+    startSignals(activeRestoId);
+    let menuTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastMenu = 0;
+    const stopSignal = onSignal((kind) => {
+      if (kind !== 'menu' || menuTimer) return;
+      menuTimer = setTimeout(() => {
+        menuTimer = null;
+        lastMenu = Date.now();
         fetchKdsOptionsMetadata();
         setOptionConfigVersion(v => v + 1);
-      })
-      .subscribe();
-
-    const optionsChannel = supabase
-      .channel(`kds_options_${activeRestoId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'options' }, () => {
-        fetchKdsOptionsMetadata();
-        setOptionConfigVersion(v => v + 1);
-      })
-      .subscribe();
+        fetchCatalog();
+      }, Math.max(1500, 20000 - (Date.now() - lastMenu)));
+    });
 
     const productsChannel = supabase
       .channel(`kds_products_${activeRestoId}`)
@@ -1438,20 +1439,12 @@ const KDS = () => {
       })
       .subscribe();
 
-    const categoriesChannel = supabase
-      .channel(`kds_categories_${activeRestoId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: `restaurant_id=eq.${activeRestoId}` }, () => {
-        fetchCatalog();
-      })
-      .subscribe();
-
     return () => { 
       stopLoopingSound();
-      supabase.removeChannel(ordersChannel);
-      supabase.removeChannel(optionGroupsChannel);
-      supabase.removeChannel(optionsChannel);
+      stopOrders();
+      stopSignal();
+      if (menuTimer) clearTimeout(menuTimer);
       supabase.removeChannel(productsChannel);
-      supabase.removeChannel(categoriesChannel);
     };
   }, [activeRestoId, fetchOrders, fetchCatalog, fetchKdsOptionsMetadata, fetchTheme, stopLoopingSound]);
 
