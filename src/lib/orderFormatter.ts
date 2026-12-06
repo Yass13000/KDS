@@ -25,6 +25,8 @@ export interface FormattedOptionGroup {
   sortOrder: number;
   hideIfSolo: boolean;
   showOnKds: boolean;
+  /** Groupe retrouvé dans les réglages du restaurant (et non deviné d'après un nom) */
+  resolvedFromSettings?: boolean;
   items: FormattedOptionItem[];
 }
 
@@ -315,6 +317,7 @@ export const getFormattedOrderOptions = (
       optionsByGroup.set(groupKey, {
         meta: {
           groupId: groupMeta?.id || explicitGrpId || finalGroupName,
+          resolvedFromSettings: !!groupMeta,
           groupName: finalGroupName,
           originalGroupName: finalGroupName,
           sortOrder: finalSortKds,

@@ -9,6 +9,7 @@ import {
   parseCachedMapping,
   shouldReplaceMapping,
   emptyOptionGroupMapping,
+  hiddenGroupNames,
 } from '../src/lib/optionGroupMapping.ts';
 
 // Réplique des réglages réels de Big Unk's (décembre 2026)
@@ -214,4 +215,17 @@ test('copie absente, abîmée ou vide : ignorée', () => {
   assert.equal(parseCachedMapping('[]'), undefined);
   assert.equal(parseCachedMapping(JSON.stringify({ groups: {} })), undefined);
   assert.equal(parseCachedMapping(JSON.stringify(emptyOptionGroupMapping())), undefined);
+});
+
+test('noms de groupes cachés : un nom aussi porté par un groupe affiché n’est jamais caché', () => {
+  const names = hiddenGroupNames([
+    { name: 'ZZTEST SAUCES', show_on_kds: false },
+    { name: 'zztest sauces ', show_on_kds: true },
+    { name: 'CHOISIS TA BOISSON', show_on_kds: false },
+    { name: 'CHOISIS TON ACCOMPAGNEMENT', show_on_kds: true },
+    { name: '', show_on_kds: false },
+    { name: null, show_on_kds: false },
+  ]);
+  assert.deepEqual(names, ['choisis ta boisson']);
+  assert.deepEqual(hiddenGroupNames(null), []);
 });

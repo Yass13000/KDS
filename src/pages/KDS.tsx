@@ -33,7 +33,7 @@ import {
   Eye
 } from 'lucide-react';
 import { getFormattedOrderOptions, fetchRestaurantOptionMapping } from '@/lib/orderFormatter';
-import { parseCachedMapping, shouldReplaceMapping, type OptionGroupMapping } from '@/lib/optionGroupMapping';
+import { hiddenGroupNames, parseCachedMapping, shouldReplaceMapping, type OptionGroupMapping } from '@/lib/optionGroupMapping';
 import { ScheduledOrdersModal } from '@/components/ScheduledOrdersModal';
 import FitText, { FitGroup } from '@/components/FitText';
 import { StudioSheet, StudioCard, StudioRow, StudioButton, StudioInput, StudioNote, StudioSectionTitle, StudioSegmented, StudioStatus, StudioToggle } from '@/ui/studio';
@@ -206,25 +206,9 @@ const extractOptionLinesForKDS = (
   const resultRows: { items: { name: string; qty: number; isSans: boolean }[]; isSans: boolean; groupIdx: number }[] = [];
   let groupCounter = 0;
 
-  let optionGroups = getFormattedOrderOptions(item, groupMapping);
-
-  if ((!optionGroups || optionGroups.length === 0) && (Array.isArray(item.options) || Array.isArray(item.selectedSubOptions))) {
-    const rawList = item.options || item.selectedSubOptions || [];
-    if (rawList.length > 0) {
-      optionGroups = [{
-        groupName: 'OPTIONS',
-        originalGroupName: 'OPTIONS',
-        sortOrder: 99,
-        showOnKds: true,
-        items: rawList.map((o: any) => ({
-          name: typeof o === 'string' ? o : (o.name || o.option_name || ''),
-          price: o.price || 0,
-          qty: o.qty || o.quantity || 1,
-          isSans: o.isSans || /^sans\s+/i.test(o.name || '')
-        }))
-      }];
-    }
-  }
+  // Pas de repli sur la liste brute : une liste vide veut dire que tout est caché en cuisine
+  // (sinon un article dont toutes les options sont cachées les réaffichait toutes).
+  const optionGroups = getFormattedOrderOptions(item, groupMapping);
 
   const sansItems: { name: string; qty: number; isSans: boolean }[] = [];
   const normalGroups: { groupName: string; sortOrder: number; items: { name: string; qty: number; isSans: boolean }[] }[] = [];
@@ -233,9 +217,12 @@ const extractOptionLinesForKDS = (
     if (!grp) return;
     if (grp.showOnKds === false || grp.show_on_kds === false) return;
 
+    // Cacher d'après le nom du groupe seulement si l'option n'a pas été rattachée à un groupe précis :
+    // un groupe affiché qui porte le même nom qu'un groupe caché ne doit pas disparaître.
     const grpNameLower = (grp.groupName || '').toLowerCase().trim();
     const origGrpNameLower = (grp.originalGroupName || '').toLowerCase().trim();
     if (
+      !grp.resolvedFromSettings &&
       hiddenOptionNames.length > 0 &&
       (hiddenOptionNames.includes(grpNameLower) || hiddenOptionNames.includes(origGrpNameLower))
     ) {
@@ -1071,7 +1058,7 @@ const KDS = () => {
 
       if (!groups) return;
 
-      const namesToHide = new Set<string>();
+      const namesToHide = new Set<string>(hiddenGroupNames(groups));
       const groupIds: number[] = [];
       const sortDict: Record<string, number> = {};
 
@@ -1081,9 +1068,6 @@ const KDS = () => {
         if (g.name) {
           const normName = normalizeText(g.name);
           sortDict[normName] = typeof g.sort_kds === 'number' ? g.sort_kds : 0;
-          if (g.show_on_kds === false) {
-            namesToHide.add(g.name.toLowerCase().trim());
-          }
         }
       });
 

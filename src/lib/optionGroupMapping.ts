@@ -278,3 +278,19 @@ export const shouldReplaceMapping = (current: Partial<OptionGroupMapping> | null
   const has = Object.keys(next.groups || {}).length;
   return has > 0 || had === 0;
 };
+
+/**
+ * Noms de groupes à cacher quand une option n'a pas pu être rattachée à un groupe précis.
+ * Un nom porté à la fois par un groupe caché et un groupe affiché n'est jamais caché :
+ * on ne fait pas disparaître un produit de la cuisine sur une simple ressemblance de nom.
+ */
+export const hiddenGroupNames = (groups: { name?: string | null; show_on_kds?: boolean | null }[] | null | undefined): string[] => {
+  const hidden = new Set<string>();
+  const shown = new Set<string>();
+  (groups || []).forEach((g) => {
+    const name = String(g?.name || '').toLowerCase().trim();
+    if (!name) return;
+    (g.show_on_kds === false ? hidden : shown).add(name);
+  });
+  return [...hidden].filter((n) => !shown.has(n));
+};
